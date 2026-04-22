@@ -1,6 +1,7 @@
 
 
 
+
 library(readxl)
 library(dplyr)
 library(sf)
@@ -232,6 +233,12 @@ data = st_drop_geometry(final_sf))
 vif(ols_model)
 bptest(ols_model)
 
+vars <- st_drop_geometry(final_sf) %>%
+dplyr::select(COL, DEN, FOR, ART, POP, VEH, TUR, ROA)
+
+cor_matrix <- cor(vars, use = "complete.obs")
+
+print(round(cor_matrix, 3))
 
 
 # LOG
@@ -399,3 +406,4 @@ colorNA = "white",
 textNA = "Missing",
 title = "LISA clusters") +
 tm_borders(col = "grey95", lwd = 0.01)
+
