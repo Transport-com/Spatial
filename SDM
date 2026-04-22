@@ -320,6 +320,9 @@ listw = lw,
 type = "mixed",
 zero.policy = TRUE)
 
+
+
+summary(ols_log)
 summary(sar)
 summary(sem)
 summary(sdm)
