@@ -1,0 +1,401 @@
+
+
+
+library(readxl)
+library(dplyr)
+library(sf)
+library(mapSpain)
+library(tidyr)
+
+
+DENS2<- read_excel("~/Downloads/DENS.xlsx")
+COLLI2 <- read_excel("~/Downloads/COLLI.xlsx")
+TERRI2 <- read_excel("~/Downloads/TERRI.xlsx")
+POPU2 <- read_excel("~/Downloads/POPO.xlsx")
+VEHI2 <- read_excel("~/Downloads/VEHI.xlsx")
+TURI2 <- read_excel("~/Downloads/TURI.xlsx")
+ROAD2 <- read_excel("~/Downloads/ROAD.xlsx")
+
+
+COLLI2 <- COLLI2 %>%
+dplyr::mutate(
+COD_MUNICIPIO = as.character(COD_MUNICIPIO),
+PROVINCIA_1F = as.character(PROVINCIA_1F)
+  ) %>%
+dplyr::filter(
+TIPO_ANIMAL_1F == 8,
+!PROVINCIA_1F %in% c(
+"Balears, Illes",
+"Palmas, Las",
+"Santa Cruz de Tenerife",
+"Ceuta",
+"Melilla"
+    )
+  )
+
+incidents <- COLLI2 %>%
+dplyr::group_by(COD_MUNICIPIO, PROVINCIA_1F) %>%
+dplyr::summarise(NCOL = n(), .groups = "drop")
+
+
+DENS2 <- DENS2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, DEN)
+
+TERRI2 <- TERRI2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, FOR, ART)
+
+VEHI2 <- VEHI2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, VEH)
+
+TURI2 <- TURI2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, TUR)
+
+ROAD2 <- ROAD2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, ROA)
+
+POPU2 <- POPU2 %>%
+dplyr::mutate(PROVINCIA_1F = as.character(Code)) %>%
+dplyr::select(PROVINCIA_1F, POP)
+
+
+# Merge
+
+final_df <- incidents %>%
+dplyr::left_join(DENS2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(TERRI2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(VEHI2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(TURI2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(ROAD2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(POPU2, by = "PROVINCIA_1F")
+
+
+colli_codes <- incidents %>%
+  dplyr::distinct(COD_MUNICIPIO) %>%
+  dplyr::pull(COD_MUNICIPIO)
+
+shape <- esp_get_munic() %>%
+dplyr::select(LAU_CODE, geometry) %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(LAU_CODE))
+
+final_sf <- shape %>%
+dplyr::filter(COD_MUNICIPIO %in% colli_codes) %>%
+dplyr::left_join(final_df, by = "COD_MUNICIPIO")
+
+
+# Summary
+
+vars <- final_sf %>%
+sf::st_drop_geometry() %>%
+dplyr::mutate(
+NCOL = as.numeric(NCOL),
+area_km2 = as.numeric(sf::st_area(final_sf)) / 1e6,
+COL = NCOL / area_km2
+  ) %>%
+dplyr::select(COL, DEN, FOR, ART, POP, VEH, TUR, ROA)
+
+summary_table <- vars %>%
+dplyr::summarise(
+dplyr::across(
+everything(),
+list(
+Mean = ~mean(., na.rm = TRUE),
+SD = ~sd(., na.rm = TRUE),
+Min = ~min(., na.rm = TRUE),
+P25 = ~quantile(., 0.25, na.rm = TRUE),
+Median = ~median(., na.rm = TRUE),
+P75 = ~quantile(., 0.75, na.rm = TRUE),
+Max = ~max(., na.rm = TRUE),
+N = ~sum(!is.na(.)),
+Missing = ~sum(is.na(.))
+),
+.names = "{.col}__{.fn}"
+    )
+  ) %>%
+tidyr::pivot_longer(
+everything(),
+names_to = c("Variable", "Statistic"),
+names_sep = "__"
+  ) %>%
+tidyr::pivot_wider(
+names_from = Statistic,
+values_from = value
+  )
+
+print(summary_table)
+
+library(readxl)
+library(dplyr)
+library(stringr)
+library(sf)
+library(spdep)
+library(spatialreg)
+library(lmtest)
+library(mapSpain)
+library(car)
+library(tmap)
+
+DENS2<- read_excel("~/Downloads/DENS.xlsx")
+COLLI2 <- read_excel("~/Downloads/COLLI.xlsx")
+TERRI2 <- read_excel("~/Downloads/TERRI.xlsx")
+POPU2 <- read_excel("~/Downloads/POPO.xlsx")
+VEHI2 <- read_excel("~/Downloads/VEHI.xlsx")
+TURI2 <- read_excel("~/Downloads/TURI.xlsx")
+ROAD2 <- read_excel("~/Downloads/ROAD.xlsx")
+
+
+COLLI2 <- COLLI2 %>%
+dplyr::mutate(
+COD_MUNICIPIO = as.character(COD_MUNICIPIO),
+PROVINCIA_1F = as.character(PROVINCIA_1F)
+  ) %>%
+dplyr::filter(
+TIPO_ANIMAL_1F == 8,
+!PROVINCIA_1F %in% c(
+"Balears, Illes",
+"Palmas, Las",
+"Santa Cruz de Tenerife",
+"Ceuta",
+"Melilla"
+    )
+  )
+
+incidents <- COLLI2 %>%
+dplyr::group_by(COD_MUNICIPIO, PROVINCIA_1F) %>%
+dplyr::summarise(NCOL = n(), .groups = "drop")
+
+
+DENS2 <- DENS2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, DEN)
+
+TERRI2 <- TERRI2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, FOR, ART)
+
+VEHI2 <- VEHI2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, VEH)
+
+TURI2 <- TURI2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, TUR)
+
+ROAD2 <- ROAD2 %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(Código)) %>%
+dplyr::select(COD_MUNICIPIO, ROA)
+
+POPU2 <- POPU2 %>%
+dplyr::mutate(PROVINCIA_1F = as.character(Code)) %>%
+dplyr::select(PROVINCIA_1F, POP)
+
+
+# Merge
+
+final_df <- incidents %>%
+dplyr::left_join(DENS2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(TERRI2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(VEHI2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(TURI2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(ROAD2, by = "COD_MUNICIPIO") %>%
+dplyr::left_join(POPU2, by = "PROVINCIA_1F")
+
+#  DATA
+
+shape <- esp_get_munic() %>%
+dplyr::select(LAU_CODE, geometry) %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(LAU_CODE))
+
+shape_subset <- shape %>%
+filter(COD_MUNICIPIO %in% incidents$COD_MUNICIPIO)
+
+
+final_sf <- shape_subset %>%
+left_join(final_df, by = "COD_MUNICIPIO") %>%
+mutate(
+NCOL = as.numeric(NCOL),
+area_km2 = as.numeric(st_area(geometry)) / 1e6,
+COL = NCOL / area_km2
+  ) %>%
+st_as_sf()
+
+
+#OLS 
+
+ols_model <- lm(COL ~ DEN + FOR + ART + POP + VEH + TUR + ROA,
+data = st_drop_geometry(final_sf))
+
+vif(ols_model)
+bptest(ols_model)
+
+
+
+# LOG
+
+final_sf <- final_sf %>%
+mutate(
+COL_l = log(COL + 1),
+FOR_l = log(FOR + 1),
+ART_l = log(ART + 1),
+POP_l = log(POP + 1),
+VEH_l = log(VEH + 1),
+TUR_l = log(TUR + 1),
+ROA_l = log(ROA + 1)
+  )
+
+model_sf_clean <- final_sf %>%
+filter(if_all(c(COL_l, FOR_l, ART_l, POP_l, VEH_l, TUR_l, ROA_l), ~ !is.na(.)))
+
+
+
+
+
+coords <- st_coordinates(st_centroid(model_sf_clean))
+
+
+# K
+
+ks <- c(3:20)
+
+aic_vals <- sapply(ks, function(k){
+  
+nb_k <- knn2nb(knearneigh(coords, k = k))
+lw_k <- nb2listw(nb_k, style = "W", zero.policy = TRUE)
+  
+model_k <- lagsarlm(
+COL_l ~ FOR_l + ART_l + POP_l + VEH_l + TUR_l + ROA_l,
+data = model_sf_clean,
+listw = lw_k,
+type = "mixed",
+zero.policy = TRUE
+  )
+  
+AIC(model_k)
+})
+
+aic_table <- data.frame(k = ks, AIC = aic_vals)
+
+best_k <- aic_table$k[which.min(aic_table$AIC)]
+cat("Optimal k =", best_k, "\n")
+
+
+
+# Weights
+
+knn <- knearneigh(coords, k = best_k)
+nb <- knn2nb(knn)
+
+lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
+
+
+# Models
+
+ols_log <- lm(COL_l ~ FOR_l + ART_l + POP_l + VEH_l + TUR_l + ROA_l,
+data = st_drop_geometry(model_sf_clean))
+
+lm.morantest(ols_log, lw)
+lm.LMtests(ols_log, lw,
+test = c("LMerr","LMlag","RLMerr","RLMlag"))
+
+sar <- lagsarlm(COL_l ~ FOR_l + ART_l + POP_l + VEH_l + TUR_l + ROA_l,
+data = model_sf_clean, listw = lw)
+
+sem <- errorsarlm(COL_l ~ FOR_l + ART_l + POP_l + VEH_l + TUR_l + ROA_l,
+data = model_sf_clean, listw = lw)
+
+sdm <- lagsarlm(COL_l ~ FOR_l + ART_l + POP_l + VEH_l + TUR_l + ROA_l,
+data = model_sf_clean,
+listw = lw,
+type = "mixed",
+zero.policy = TRUE)
+
+summary(sar)
+summary(sem)
+summary(sdm)
+
+
+# IMPACTS
+
+set.seed(123)
+imp <- impacts(sdm, listw = lw, R = 200)
+summary(imp, zstats = TRUE)
+
+
+# R2
+
+r2_sdm <- 1 - sum((model_sf_clean$COL_l - fitted(sdm))^2) /
+sum((model_sf_clean$COL_l - mean(model_sf_clean$COL_l))^2)
+
+r2_sdm
+
+
+
+# LISA
+
+sf_lisa <- model_sf_clean %>% 
+dplyr::mutate(COL = COL_l)
+
+
+coords_lisa <- coords
+
+
+nb_lisa <- knn2nb(knearneigh(coords_lisa, k = 15))
+
+lw_lisa <- nb2listw(nb_lisa,
+style = "W",
+zero.policy = TRUE)
+
+
+moran.test(sf_lisa$COL, lw_lisa)
+
+
+local_moran <- localmoran(sf_lisa$COL, lw_lisa)
+
+sf_lisa$lisa_I <- local_moran[,1]
+sf_lisa$lisa_p <- local_moran[,5]
+
+sf_lisa$lisa_sig <- ifelse(sf_lisa$lisa_p <= 0.05,
+"Significant", "Not significant")
+
+
+lag_COL <- lag.listw(lw_lisa, sf_lisa$COL)
+
+mean_COL <- mean(sf_lisa$COL)
+mean_lag <- mean(lag_COL)
+
+sf_lisa$lisa_type <- dplyr::case_when(
+sf_lisa$COL > mean_COL & lag_COL > mean_lag ~ "High-High",
+sf_lisa$COL < mean_COL & lag_COL < mean_lag ~ "Low-Low",
+sf_lisa$COL > mean_COL & lag_COL < mean_lag ~ "High-Low",
+sf_lisa$COL < mean_COL & lag_COL > mean_lag ~ "Low-High",
+TRUE ~ "Other"
+)
+
+sf_lisa$lisa_type[sf_lisa$lisa_p > 0.05] <- "Not significant"
+  
+all_munic <- esp_get_munic(year = 2022) %>%
+dplyr::select(LAU_CODE, geometry) %>%
+dplyr::mutate(COD_MUNICIPIO = as.character(LAU_CODE)) %>%
+st_transform(25830)
+
+
+map_lisa <- all_munic %>%
+left_join(
+sf_lisa %>%
+st_drop_geometry() %>%
+dplyr::select(COD_MUNICIPIO, lisa_sig, lisa_type),
+by = "COD_MUNICIPIO"
+  )
+
+
+tm_shape(map_lisa) +
+tm_polygons("lisa_type",
+palette = c("red", "blue", "orange", "lightblue", "green"),
+colorNA = "white",
+textNA = "Missing",
+title = "LISA clusters") +
+tm_borders(col = "grey95", lwd = 0.01)
